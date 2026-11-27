@@ -11,7 +11,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.orm import Session
 
 from app.database import get_db
-from app.database_models import User
+from app.database_models import RefreshSession, User
 
 import jwt
 from dotenv import load_dotenv
@@ -35,6 +35,7 @@ ACCESS_TOKEN_EXPIRE_MINUTES = 15
 def create_access_token(
     user_id: int,
     expires_delta: timedelta | None = None,
+    session_id: int | None = None,
 ) -> str:
 
     now = datetime.now(timezone.utc)
@@ -50,6 +51,7 @@ def create_access_token(
         "iat": now,
         "exp": expire,
         "type": "access",
+        "session_id": session_id,
     }
 
     return jwt.encode(
@@ -185,5 +187,27 @@ def get_current_user(
 
     if user is None or not user.is_active:
         raise unauthorized
+
+    session_id = payload.get("session_id")
+    if session_id is not None:
+        try:
+            session_id = int(session_id)
+        except (TypeError, ValueError):
+            raise unauthorized
+
+        session = db.query(RefreshSession).filter(
+            RefreshSession.id == session_id,
+            RefreshSession.user_id == user_id,
+            RefreshSession.revoked_at.is_(None),
+        ).first()
+
+        if session is None:
+            raise unauthorized
+
+        expires_at = session.expires_at
+        if expires_at.tzinfo is None:
+            expires_at = expires_at.replace(tzinfo=timezone.utc)
+        if expires_at <= datetime.now(timezone.utc):
+            raise unauthorized
 
     return user

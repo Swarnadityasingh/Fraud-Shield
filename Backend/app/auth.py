@@ -401,7 +401,6 @@ def google_login(
             detail="Google account identity mismatch.",
         )
 
-    access_token = create_access_token(user.id)
     refresh_token = generate_refresh_token()
 
     refresh_session = RefreshSession(
@@ -420,6 +419,8 @@ def google_login(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Could not create login session.",
         )
+
+    access_token = create_access_token(user.id, session_id=refresh_session.id)
 
     response.set_cookie(
         key=REFRESH_COOKIE_NAME,
@@ -599,7 +600,6 @@ def login(
     if password_identity.password_hash.startswith("scrypt$16384$8$1$"):
         password_identity.password_hash = hash_password(request.password)
 
-    access_token = create_access_token(user.id)
     refresh_token = generate_refresh_token()
 
     refresh_session = RefreshSession(
@@ -617,6 +617,8 @@ def login(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Could not create login session.",
         )
+
+    access_token = create_access_token(user.id, session_id=refresh_session.id)
 
     response.set_cookie(
         key=REFRESH_COOKIE_NAME,
@@ -865,6 +867,7 @@ def refresh_access_token(
     expires_at = session.expires_at
     if expires_at.tzinfo is None:  # SQLite stores the supplied UTC timestamp without its offset.
         expires_at = expires_at.replace(tzinfo=timezone.utc)
+
     if expires_at <= now:
         session.revoked_at = now
         db.commit()
@@ -896,17 +899,9 @@ def refresh_access_token(
             detail="Email verification is required.",
         )
 
-    session.revoked_at = now
-
     new_refresh_token = generate_refresh_token()
-
-    new_session = RefreshSession(
-        user_id=user.id,
-        token_hash=hash_refresh_token(new_refresh_token),
-        expires_at=get_refresh_token_expiry(),
-    )
-
-    db.add(new_session)
+    session.token_hash = hash_refresh_token(new_refresh_token)
+    session.expires_at = get_refresh_token_expiry()
 
     try:
         db.commit()
@@ -917,7 +912,7 @@ def refresh_access_token(
             detail="Could not rotate refresh token.",
         )
 
-    new_access_token = create_access_token(user.id)
+    new_access_token = create_access_token(user.id, session_id=session.id)
 
     response.set_cookie(
         key=REFRESH_COOKIE_NAME,

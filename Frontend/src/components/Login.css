@@ -2291,3 +2291,12 @@
     overflow: hidden;
   }
 }
+@keyframes fraudshield-login-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.login-spinner {
+  animation: fraudshield-login-spin 0.8s linear infinite;
+}

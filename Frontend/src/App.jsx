@@ -12,6 +12,83 @@ import {
   API_URL,
   getModelStatus,
 } from './services/api'
+import {
+  AUTH_CHANNEL_NAME,
+  AUTH_STORAGE_KEY,
+  SESSION_INVALID_EVENT,
+  invalidateSession,
+} from './services/authSession'
+
+const PAGE_PATHS = {
+  Dashboard: '/dashboard',
+  'Fraud Detection': '/fraud-detection',
+  'Credit Risk': '/credit-risk',
+  'Unified Risk': '/unified-risk',
+  Analytics: '/analytics',
+  Reports: '/reports',
+  Settings: '/settings',
+}
+
+const PATH_PAGES = Object.fromEntries(
+  Object.entries(PAGE_PATHS).map(([page, path]) => [path, page])
+)
+
+const PROTECTED_PATHS = new Set(Object.keys(PATH_PAGES))
+const TAB_AUTH_KEY = 'fraudshield-tab-authenticated'
+const TAB_ID_KEY = 'fraudshield-tab-id'
+const TAB_ID_CHANNEL = 'fraudshield-tab-identity'
+const TAB_INSTANCE_ID = globalThis.crypto?.randomUUID?.()
+  || `${Date.now()}-${Math.random().toString(16).slice(2)}`
+
+function createTabId() {
+  return globalThis.crypto?.randomUUID?.()
+    || `${Date.now()}-${Math.random().toString(16).slice(2)}`
+}
+
+function getOrCreateTabId() {
+  try {
+    const existing = window.sessionStorage.getItem(TAB_ID_KEY)
+    if (existing) return existing
+
+    const tabId = createTabId()
+    window.sessionStorage.setItem(TAB_ID_KEY, tabId)
+    return tabId
+  } catch {
+    return TAB_INSTANCE_ID
+  }
+}
+
+function replaceTabId() {
+  try {
+    window.sessionStorage.setItem(TAB_ID_KEY, createTabId())
+  } catch {
+    // The in-memory instance ID remains unique for this page load.
+  }
+}
+
+function hasTabAuthentication() {
+  try {
+    return window.sessionStorage.getItem(TAB_AUTH_KEY) === 'true'
+  } catch {
+    return false
+  }
+}
+
+function markTabAuthenticated() {
+  try {
+    window.sessionStorage.setItem(TAB_AUTH_KEY, 'true')
+  } catch {
+    // Without per-tab storage, this tab must authenticate again after refresh.
+  }
+}
+
+function clearTabAuthentication() {
+  try {
+    window.sessionStorage.removeItem(TAB_AUTH_KEY)
+  } catch {
+    // State is still cleared in memory below.
+  }
+}
 
 const DEFAULT_SETTINGS = {
   profileName: 'FraudShield Admin',
@@ -57,7 +134,9 @@ export default function App() {
 
   const [notifications, setNotifications] = useState([])
 
-  const [activePage, setActivePage] = useState('Dashboard')
+  const [activePage, setActivePage] = useState(
+    () => PATH_PAGES[window.location.pathname] || 'Dashboard'
+  )
   const [settings, setSettings] = useState(loadSettings)
 
   const [modelStatus, setModelStatus] = useState({
@@ -94,6 +173,7 @@ export default function App() {
       return
     }
 
+    markTabAuthenticated()
     setAccessToken(authData.access_token)
     setCurrentUser(authData.user)
     setIsAuthenticated(true)
@@ -105,8 +185,90 @@ export default function App() {
       email: authData.user.email,
     }))
 
-    navigate('/dashboard')
+    navigate('/dashboard', true)
   }
+
+  const clearAuthenticatedState = useCallback(() => {
+    clearTabAuthentication()
+    setIsAuthenticated(false)
+    setAccessToken(null)
+    setCurrentUser(null)
+    setWelcomeVisible(false)
+    setNotifications([])
+    setActivePage('Dashboard')
+
+    if (PROTECTED_PATHS.has(window.location.pathname)) {
+      window.history.replaceState({}, '', '/login')
+      setCurrentPath('/login')
+    }
+  }, [])
+
+  useEffect(() => {
+    function handleSessionInvalid() {
+      clearAuthenticatedState()
+    }
+
+    function handleStorage(event) {
+      if (event.key === AUTH_STORAGE_KEY && event.newValue) {
+        invalidateSession({ reason: 'logout-from-another-tab' })
+      }
+    }
+
+    const authChannel = 'BroadcastChannel' in window
+      ? new BroadcastChannel(AUTH_CHANNEL_NAME)
+      : null
+
+    if (authChannel) {
+      authChannel.onmessage = () => {
+        invalidateSession({ reason: 'logout-from-another-tab' })
+      }
+    }
+
+    window.addEventListener(SESSION_INVALID_EVENT, handleSessionInvalid)
+    window.addEventListener('storage', handleStorage)
+
+    return () => {
+      window.removeEventListener(SESSION_INVALID_EVENT, handleSessionInvalid)
+      window.removeEventListener('storage', handleStorage)
+      authChannel?.close()
+    }
+  }, [clearAuthenticatedState])
+
+  useEffect(() => {
+    if (!('BroadcastChannel' in window)) return undefined
+
+    const tabId = getOrCreateTabId()
+    const channel = new BroadcastChannel(TAB_ID_CHANNEL)
+
+    channel.onmessage = ({ data }) => {
+      if (
+        data?.type === 'tab-probe'
+        && data.tabId === tabId
+        && data.instanceId !== TAB_INSTANCE_ID
+      ) {
+        channel.postMessage({
+          type: 'tab-duplicate',
+          targetInstanceId: data.instanceId,
+        })
+      }
+
+      if (
+        data?.type === 'tab-duplicate'
+        && data.targetInstanceId === TAB_INSTANCE_ID
+      ) {
+        replaceTabId()
+        clearAuthenticatedState()
+      }
+    }
+
+    channel.postMessage({
+      type: 'tab-probe',
+      tabId,
+      instanceId: TAB_INSTANCE_ID,
+    })
+
+    return () => channel.close()
+  }, [clearAuthenticatedState])
 
   useEffect(() => {
     if (sessionRestoreStarted.current) return
@@ -114,6 +276,11 @@ export default function App() {
     sessionRestoreStarted.current = true
 
     async function restoreSession() {
+      if (!hasTabAuthentication()) {
+        setAuthLoading(false)
+        return
+      }
+
       try {
 
         const refreshResponse = await fetch(
@@ -125,12 +292,14 @@ export default function App() {
         )
 
         if (!refreshResponse.ok) {
+          clearTabAuthentication()
           return
         }
 
         const refreshData = await refreshResponse.json()
 
         if (!refreshData.access_token) {
+          clearTabAuthentication()
           return
         }
 
@@ -145,6 +314,7 @@ export default function App() {
         )
 
         if (!userResponse.ok) {
+          clearTabAuthentication()
           return
         }
 
@@ -161,6 +331,7 @@ export default function App() {
         }))
 
       } catch (error) {
+        clearTabAuthentication()
         console.error('Session restoration failed:', error)
       } finally {
         setAuthLoading(false)
@@ -176,13 +347,7 @@ export default function App() {
       credentials: 'include',
     })
     if (!response.ok) throw new Error('Logout failed')
-    setIsAuthenticated(false)
-    setAccessToken(null)
-    setCurrentUser(null)
-    setWelcomeVisible(false)
-    setNotifications([])
-    setActivePage('Dashboard')
-    navigate('/login', true)
+    invalidateSession({ broadcast: true, reason: 'logout' })
   }
 
   function handleIntroComplete() {
@@ -193,12 +358,29 @@ export default function App() {
   useEffect(() => {
     if (
       !authLoading &&
-      currentPath === '/dashboard' &&
+      PROTECTED_PATHS.has(currentPath) &&
       !isAuthenticated
     ) {
       navigate('/login', true)
     }
   }, [currentPath, isAuthenticated, authLoading])
+
+  useEffect(() => {
+    const page = PATH_PAGES[currentPath]
+    if (page) {
+      setActivePage(page)
+    }
+
+    if (!authLoading && isAuthenticated && currentPath === '/login') {
+      navigate('/dashboard', true)
+    }
+  }, [currentPath, isAuthenticated, authLoading])
+
+  function handleWorkspaceNavigate(page) {
+    const path = PAGE_PATHS[page] || '/dashboard'
+    setActivePage(page)
+    navigate(path)
+  }
 
   useEffect(() => {
     const activeTheme = currentPath === '/' ? 'dark' : settings.theme
@@ -331,7 +513,15 @@ export default function App() {
     )
   }
 
-  if (!isAuthenticated || currentPath !== '/dashboard') {
+  if (isAuthenticated && currentPath === '/login') {
+    return (
+      <div className="auth-loading">
+        Opening your secure workspace...
+      </div>
+    )
+  }
+
+  if (!isAuthenticated) {
     return (
       <Login
         theme={settings.theme}
@@ -353,7 +543,7 @@ export default function App() {
       currentUser={currentUser}
       onCurrentUserChange={setCurrentUser}
       activePage={activePage}
-      setActivePage={setActivePage}
+      setActivePage={handleWorkspaceNavigate}
       settings={settings}
       setSettings={setSettings}
       modelStatus={modelStatus}

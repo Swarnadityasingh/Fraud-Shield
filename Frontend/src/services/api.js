@@ -1,6 +1,13 @@
+import {
+  getSessionEpoch,
+  invalidateSession,
+  isSessionEpochCurrent,
+} from './authSession'
+
 export const API_URL = (import.meta.env.VITE_API_URL || 'http://localhost:8000').replace(/\/+$/, '')
 
 export async function request(path, token, options = {}) {
+  const sessionEpoch = getSessionEpoch()
   const response = await fetch(API_URL + path, {
     ...options,
     headers: {
@@ -8,9 +15,17 @@ export async function request(path, token, options = {}) {
       ...(options.body && { 'Content-Type': 'application/json' }),
     },
   })
+
+  if (!isSessionEpochCurrent(sessionEpoch)) {
+    throw new Error('The session ended before this request completed.')
+  }
+
   if (!response.ok) {
     const { detail } = await response.json().catch(() => ({}))
-    if (response.status === 401) throw new Error('Your session expired. Sign in again.')
+    if (response.status === 401) {
+      invalidateSession({ broadcast: true, reason: 'expired' })
+      throw new Error('Your session expired. Sign in again.')
+    }
     const issues = detail?.errors || [
       ...(detail?.missing_features || []).map(key => 'Missing ' + key),
       ...(detail?.unexpected_features || []).map(key => 'Unexpected ' + key),

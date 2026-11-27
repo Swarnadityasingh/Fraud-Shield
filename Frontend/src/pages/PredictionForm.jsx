@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { request } from '../services/api'
 
 export default function PredictionForm({ kind, token, onSaved }) {
@@ -10,6 +10,9 @@ export default function PredictionForm({ kind, token, onSaved }) {
   const [error, setError] = useState('')
   const [result, setResult] = useState(null)
   const [retry, setRetry] = useState(0)
+  const submitController = useRef(null)
+
+  useEffect(() => () => submitController.current?.abort(), [])
 
   useEffect(() => {
     const controller = new AbortController()
@@ -22,6 +25,11 @@ export default function PredictionForm({ kind, token, onSaved }) {
 
   async function submit(event) {
     event.preventDefault()
+    if (busy) return
+
+    submitController.current?.abort()
+    const controller = new AbortController()
+    submitController.current = controller
     setError('')
     setResult(null)
     setBusy(true)
@@ -35,13 +43,19 @@ export default function PredictionForm({ kind, token, onSaved }) {
         features = Object.fromEntries(keys.map(key => [key, values[key] ? Number(values[key]) : null]))
       }
       if (!Object.values(features).some(value => value !== null)) throw new Error('Enter at least one observed feature.')
-      const data = await request('/predict/' + kind, token, { method: 'POST', body: JSON.stringify({ features }) })
+      const data = await request('/predict/' + kind, token, {
+        method: 'POST',
+        body: JSON.stringify({ features }),
+        signal: controller.signal,
+      })
+
+      if (controller.signal.aborted) return
       setResult(data)
       onSaved(data, kind)
     } catch (e) {
-      setError(e.message)
+      if (!controller.signal.aborted) setError(e.message)
     } finally {
-      setBusy(false)
+      if (!controller.signal.aborted) setBusy(false)
     }
   }
 

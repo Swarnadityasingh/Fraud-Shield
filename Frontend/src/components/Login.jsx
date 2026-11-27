@@ -1,5 +1,5 @@
 import { API_URL } from '../services/api'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { motion } from 'framer-motion'
 import { GoogleLogin } from '@react-oauth/google'
 import AccessTicket from './AccessTicket'
@@ -76,6 +76,7 @@ export default function Login({
   const [status, setStatus] = useState('idle')
   const [authError, setAuthError] = useState('')
   const [loginFailure, setLoginFailure] = useState(false)
+  const loginRequestInFlight = useRef(false)
 
   useEffect(() => {
     if (status !== 'error') return undefined
@@ -92,15 +93,19 @@ export default function Login({
   async function handleLoginSubmit(e) {
     e.preventDefault()
 
+    if (loginRequestInFlight.current) return
+
     if (!email.trim() || !password.trim()) {
       setLoginFailure(true)
       setStatus('error')
+      setAuthError('Enter both your email address and password.')
       return
     }
 
     setLoginFailure(false)
     setStatus('processing')
     setAuthError('')
+    loginRequestInFlight.current = true
 
     try {
       const response = await fetch(`${API_URL}/auth/login`, {
@@ -140,8 +145,12 @@ export default function Login({
       setLoginFailure(true)
       setStatus('error')
       setAuthError(
-        error.message || 'Could not verify your credentials.'
+        error instanceof TypeError
+          ? 'Authentication server is unavailable. Please try again shortly.'
+          : error.message || 'Could not verify your credentials.'
       )
+    } finally {
+      loginRequestInFlight.current = false
     }
   }
 
@@ -200,6 +209,10 @@ export default function Login({
   }
 
   async function handleGoogleLogin(credentialResponse) {
+    if (loginRequestInFlight.current || ['processing', 'success'].includes(status)) {
+      return
+    }
+
     const credential = credentialResponse?.credential
 
     if (!credential) {
@@ -214,6 +227,7 @@ export default function Login({
     setStatus('processing')
     setAuthError('')
     setGoogleMessage('')
+    loginRequestInFlight.current = true
 
     try {
       const response = await fetch(`${API_URL}/auth/google`, {
@@ -251,6 +265,8 @@ export default function Login({
       setStatus('error')
       setAuthError(error.message || 'Google authentication was denied.')
       setGoogleMessage(error.message || 'Google authentication failed.')
+    } finally {
+      loginRequestInFlight.current = false
     }
   }
 
@@ -512,6 +528,8 @@ export default function Login({
                     <input
                       id="email"
                       type="email"
+                      required
+                      autoComplete="email"
                       placeholder="Enter your email"
                       value={email}
                       onChange={(e) => {
@@ -531,6 +549,8 @@ export default function Login({
                       <input
                         id="password"
                         type={showPassword ? 'text' : 'password'}
+                        required
+                        autoComplete="current-password"
                         placeholder="Enter your password"
                         value={password}
                         onChange={(e) => {
@@ -576,11 +596,13 @@ export default function Login({
                     disabled={status === 'processing' || status === 'success'}
                   >
                     {status === 'processing'
-                      ? 'Processing Transaction...'
+                      ? 'Signing in...'
                       : status === 'success'
                       ? 'Session Verified!'
                       : 'Sign in'}
-                    <ArrowRight size={18} />
+                    {status === 'processing'
+                      ? <LoaderCircle className="login-spinner" size={18} />
+                      : <ArrowRight size={18} />}
                   </button>
                 </form>
 

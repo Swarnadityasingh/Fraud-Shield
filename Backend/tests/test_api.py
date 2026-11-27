@@ -451,3 +451,53 @@ def test_private_history_and_schema(client):
         headers = {"Authorization": "Bearer " + create_access_token(user.id)}
     assert client.get("/history", headers=headers).json()["total"] == 0
     assert client.get(f"/history/{saved['history_id']}", headers=headers).status_code == 404
+
+
+def test_session_bound_access_token_is_rejected_after_logout(tmp_path):
+    from datetime import datetime, timedelta, timezone
+
+    from fastapi import HTTPException
+    from fastapi.security import HTTPAuthorizationCredentials
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import sessionmaker
+
+    from app.database import Base
+    from app.database_models import RefreshSession, User
+    from app.security import create_access_token, get_current_user
+
+    engine = create_engine("sqlite:///" + str(tmp_path / "session-test.db"))
+    Base.metadata.create_all(engine)
+    session_factory = sessionmaker(bind=engine)
+
+    with session_factory.begin() as db:
+        user = User(email="logout-test@example.org", full_name="Logout test")
+        db.add(user)
+        db.flush()
+        session = RefreshSession(
+            user_id=user.id,
+            token_hash="logout-test-refresh-token-hash",
+            expires_at=datetime.now(timezone.utc) + timedelta(days=1),
+        )
+        db.add(session)
+        db.flush()
+        user_id = user.id
+        session_id = session.id
+
+    token = create_access_token(user_id, session_id=session_id)
+    credentials = HTTPAuthorizationCredentials(
+        scheme="Bearer",
+        credentials=token,
+    )
+
+    with session_factory() as db:
+        assert get_current_user(credentials=credentials, db=db).id == user_id
+
+    with session_factory.begin() as db:
+        session = db.get(RefreshSession, session_id)
+        session.revoked_at = datetime.now(timezone.utc)
+
+    with session_factory() as db, pytest.raises(HTTPException) as exc_info:
+        get_current_user(credentials=credentials, db=db)
+
+    assert exc_info.value.status_code == 401
+    engine.dispose()
