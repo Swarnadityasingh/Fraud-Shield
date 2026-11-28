@@ -2,7 +2,9 @@ import { useEffect, useState, useRef } from 'react'
 import { flushSync } from 'react-dom'
 import {
   ShieldAlert,
-  LogOut
+  Vault,
+  CheckCircle2,
+  XCircle,
 } from 'lucide-react'
 
 import SettingsPanel from './components/SettingsPanel'
@@ -17,6 +19,39 @@ import { loadHistory } from './services/api'
 import './styles/theme.css'
 import './Dashboard.css'
 import './styles/predictions.css'
+
+const LOGOUT_PROMPTS = [
+  {
+    title: 'Close the Vault?',
+    subtitle: 'Stepping off the trading floor? Risk watchdogs set to standby.',
+    stayLabel: 'Stay on Watch',
+    leaveLabel: 'Lock Vault',
+  },
+  {
+    title: 'Pause Risk Surveillance?',
+    subtitle: 'Your ledger stays sealed while anomaly scanners go on standby.',
+    stayLabel: 'Resume Monitoring',
+    leaveLabel: 'Seal & Exit',
+  },
+  {
+    title: 'Clock Out of Risk Desk?',
+    subtitle: 'All portfolios reconciled—closing your active audit session.',
+    stayLabel: 'Keep Auditing',
+    leaveLabel: 'End Shift',
+  },
+  {
+    title: 'Lock Down the Ledger?',
+    subtitle: 'Securing your workspace before you step away from the desk.',
+    stayLabel: 'Stay Signed In',
+    leaveLabel: 'Lock & Log Out',
+  },
+  {
+    title: 'Put Fraud Radar on Standby?',
+    subtitle: 'Saved risk models stay intact while live session access locks.',
+    stayLabel: 'Keep Scanning',
+    leaveLabel: 'Go Offline',
+  },
+]
 
 export default function Dashboard({
   accessToken,
@@ -90,8 +125,23 @@ export default function Dashboard({
   const [notificationsOpen, setNotificationsOpen] = useState(false)
   const [themeToast, setThemeToast] = useState('')
   const [themeToastPhase, setThemeToastPhase] = useState('hidden')
+  const [accountToast, setAccountToast] = useState(null)
   const themeInitialized = useRef(false)
   const notificationWrapperRef = useRef(null)
+
+  function showAccountToast(message, type = 'success') {
+    setAccountToast({ message, type })
+  }
+
+  useEffect(() => {
+    if (!accountToast) return
+
+    const timer = setTimeout(() => {
+      setAccountToast(null)
+    }, 3000)
+
+    return () => clearTimeout(timer)
+  }, [accountToast])
 
   const [sidebarWidth, setSidebarWidth] = useState(() =>
     window.localStorage.getItem('fraudshield-sidebar-collapsed') === 'true'
@@ -229,8 +279,20 @@ export default function Dashboard({
 
   const themeTransitionRef = useRef(false)
   const logoutDialogRef = useRef(null)
+  const [logoutPrompt, setLogoutPrompt] = useState(() => LOGOUT_PROMPTS[0])
   const [logoutError, setLogoutError] = useState('')
   const [loggingOut, setLoggingOut] = useState(false)
+
+  function openLogoutDialog() {
+    setLogoutPrompt((current) => {
+      const otherPrompts = LOGOUT_PROMPTS.filter(
+        (prompt) => prompt.title !== current.title
+      )
+      return otherPrompts[Math.floor(Math.random() * otherPrompts.length)]
+    })
+    setLogoutError('')
+    logoutDialogRef.current?.showModal()
+  }
 
   async function confirmLogout() {
     setLoggingOut(true)
@@ -303,21 +365,72 @@ export default function Dashboard({
         onUpgrade={handlePlanRequest}
       />
 
+      {accountToast && (
+        <div
+          className={`account-toast account-toast-${accountToast.type}`}
+          role={accountToast.type === 'error' ? 'alert' : 'status'}
+          aria-live="polite"
+        >
+          {accountToast.type === 'error' ? (
+            <XCircle size={21} />
+          ) : (
+            <CheckCircle2 size={21} />
+          )}
+
+          <strong>{accountToast.message}</strong>
+        </div>
+      )}
+
       <dialog
         ref={logoutDialogRef}
         className="logout-confirm-dialog"
         aria-labelledby="logout-confirm-title"
         aria-describedby="logout-confirm-description"
-        onClick={event => { if (event.target === event.currentTarget) logoutDialogRef.current.close() }}
+        onClick={(event) => {
+          if (event.target === event.currentTarget && !loggingOut) {
+            logoutDialogRef.current.close()
+          }
+        }}
       >
         <div className="logout-confirm-content">
-          <div className="logout-confirm-icon"><LogOut size={24} aria-hidden="true" /></div>
-          <h2 id="logout-confirm-title">Log out of FraudShield?</h2>
-          <p id="logout-confirm-description">You’ll need to sign in again to access your workspace.</p>
-          {logoutError && <p role="alert">{logoutError}</p>}
-            <div className="logout-confirm-actions">
-            <button type="button" className="logout-confirm-cancel" autoFocus onClick={() => logoutDialogRef.current.close()}>Cancel</button>
-            <button type="button" className="logout-confirm-submit" disabled={loggingOut} onClick={confirmLogout}>{loggingOut ? 'Logging out...' : 'Log out'}</button>
+          <div className="logout-confirm-icon">
+            <Vault size={24} aria-hidden="true" />
+          </div>
+
+          <h2 id="logout-confirm-title">{logoutPrompt.title}</h2>
+          <p id="logout-confirm-description">“{logoutPrompt.subtitle}”</p>
+
+          {currentUser?.email && (
+            <div className="logout-user-pill">
+              <span className="logout-user-dot" aria-hidden="true" />
+              <span>{currentUser.email}</span>
+            </div>
+          )}
+
+          {logoutError && (
+            <p className="logout-confirm-error" role="alert">
+              {logoutError}
+            </p>
+          )}
+
+          <div className="logout-confirm-actions">
+            <button
+              type="button"
+              className="logout-confirm-cancel"
+              autoFocus
+              disabled={loggingOut}
+              onClick={() => logoutDialogRef.current.close()}
+            >
+              {logoutPrompt.stayLabel}
+            </button>
+            <button
+              type="button"
+              className="logout-confirm-submit"
+              disabled={loggingOut}
+              onClick={confirmLogout}
+            >
+              {loggingOut ? 'Securing...' : logoutPrompt.leaveLabel}
+            </button>
           </div>
         </div>
       </dialog>
@@ -331,7 +444,7 @@ export default function Dashboard({
         onNavigate={navigateTo}
         onDoubleClick={handleSidebarDoubleClick}
         onOpenPlans={() => setPlansOpen(true)}
-        onLogoutRequest={() => logoutDialogRef.current.showModal()}
+        onLogoutRequest={openLogoutDialog}
         onShowMessage={setThemeToast}
         onToggleSidebar={toggleSidebar}
       />
@@ -392,6 +505,7 @@ export default function Dashboard({
               onCurrentUserChange={onCurrentUserChange}
               modelStatus={modelStatus}
               onRefreshModel={refreshModelStatus}
+              onToast={showAccountToast}
             />
           </section>
         ) : (

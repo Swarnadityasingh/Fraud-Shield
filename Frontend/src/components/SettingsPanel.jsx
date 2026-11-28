@@ -1,9 +1,8 @@
 import { API_URL } from '../services/api'
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { GoogleLogin } from '@react-oauth/google'
 import {
   UserRound,
-  BellRing,
   ShieldCheck,
   BrainCircuit,
   Fingerprint,
@@ -36,7 +35,15 @@ function SettingsSection({ icon: Icon, title, description, children }) {
   )
 }
 
-function SettingsField({ label, value, onChange, type = 'text', min, max, readOnly = false }) {
+function SettingsField({
+  label,
+  value,
+  onChange,
+  type = 'text',
+  min,
+  max,
+  readOnly = false,
+}) {
   return (
     <label className="settings-field">
       <span>{label}</span>
@@ -46,7 +53,7 @@ function SettingsField({ label, value, onChange, type = 'text', min, max, readOn
         value={value ?? ''}
         min={min}
         max={max}
-        onChange={(e) => onChange(e.target.value)}
+        onChange={onChange ? (e) => onChange(e.target.value) : undefined}
       />
     </label>
   )
@@ -79,14 +86,29 @@ export default function SettingsPanel({
   onCurrentUserChange,
   modelStatus,
   onRefreshModel,
+  onToast,
 }) {
   const profileInputRef = useRef(null)
-  const [accountMessage, setAccountMessage] = useState('')
-  const [accountError, setAccountError] = useState('')
   const [accountBusy, setAccountBusy] = useState(false)
+  const [profilePictureFailed, setProfilePictureFailed] = useState(false)
+  const initialSettingsRef = useRef(JSON.stringify(settings))
+  const [hasPreferenceChanges, setHasPreferenceChanges] = useState(false)
+
+  useEffect(() => {
+    setProfilePictureFailed(false)
+  }, [currentUser?.profile_picture])
 
   function update(key, value) {
-    onChange({ ...settings, [key]: value })
+    const nextSettings = {
+      ...settings,
+      [key]: value,
+    }
+
+    onChange(nextSettings)
+
+    setHasPreferenceChanges(
+      JSON.stringify(nextSettings) !== initialSettingsRef.current
+    )
   }
 
   const statusText = modelStatus.loading
@@ -99,17 +121,22 @@ export default function SettingsPanel({
           ? 'Backend online · ML model not loaded'
           : 'Backend unavailable'
 
-  const accountName = currentUser?.full_name || settings.profileName || 'FraudShield user'
-  const accountEmail = currentUser?.email || settings.email || 'No email available'
+  const accountName =
+    currentUser?.full_name || settings.profileName || 'FraudShield user'
+  const accountEmail =
+    currentUser?.email || settings.email || 'No email available'
   const accountInitials = accountName
     .split(/\s+/)
     .filter(Boolean)
     .slice(0, 2)
-    .map(part => part[0].toUpperCase())
+    .map((part) => part[0].toUpperCase())
     .join('')
   const authProviders = Array.isArray(currentUser?.auth_providers)
     ? currentUser.auth_providers
-    : [currentUser?.auth_provider || (currentUser?.profile_picture ? 'google' : 'password')]
+    : [
+        currentUser?.auth_provider ||
+          (currentUser?.profile_picture ? 'google' : 'password'),
+      ]
   const isGoogleAccount = authProviders.includes('google')
   const hasPasswordSignIn = authProviders.includes('password')
 
@@ -142,35 +169,40 @@ export default function SettingsPanel({
     if (!file) return
 
     if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
-      setAccountError('Use a JPG, PNG, or WebP image.')
-      setAccountMessage('')
+      onToast('Use a JPG, PNG, or WebP image.', 'error')
       return
     }
 
     if (file.size > 2_500_000) {
-      setAccountError('Profile image must be smaller than 2.5 MB.')
-      setAccountMessage('')
+      onToast('Profile image must be smaller than 2.5 MB.', 'error')
       return
     }
 
     setAccountBusy(true)
-    setAccountError('')
-    setAccountMessage('')
 
     try {
       const imageData = await new Promise((resolve, reject) => {
         const reader = new FileReader()
+
         reader.onload = () => resolve(reader.result)
-        reader.onerror = () => reject(new Error('Could not read the selected image.'))
+        reader.onerror = () =>
+          reject(new Error('Could not read the selected image.'))
+
         reader.readAsDataURL(file)
       })
+
       const data = await updateAccount('profile-picture', {
         method: 'PUT',
         body: JSON.stringify({ image_data: imageData }),
       })
-      setAccountMessage(data.message)
+
+      setProfilePictureFailed(false)
+      onToast(
+        data.message || 'Profile picture updated successfully.',
+        'success'
+      )
     } catch (error) {
-      setAccountError(error.message)
+      onToast(error.message || 'Could not update profile picture.', 'error')
     } finally {
       setAccountBusy(false)
     }
@@ -178,22 +210,27 @@ export default function SettingsPanel({
 
   async function handleGoogleLink(credentialResponse) {
     if (!credentialResponse?.credential) {
-      setAccountError('Google did not provide a valid credential.')
+      onToast('Google did not provide a valid credential.', 'error')
       return
     }
 
     setAccountBusy(true)
-    setAccountError('')
-    setAccountMessage('')
 
     try {
       const data = await updateAccount('google/link', {
         method: 'POST',
-        body: JSON.stringify({ credential: credentialResponse.credential }),
+        body: JSON.stringify({
+          credential: credentialResponse.credential,
+        }),
       })
-      setAccountMessage(data.message)
+
+      setProfilePictureFailed(false)
+      onToast(
+        data.message || 'Google account connected successfully.',
+        'success'
+      )
     } catch (error) {
-      setAccountError(error.message)
+      onToast(error.message || 'Could not connect Google account.', 'error')
     } finally {
       setAccountBusy(false)
     }
@@ -201,24 +238,27 @@ export default function SettingsPanel({
 
   return (
     <div className="settings-panel" id="settings">
-
       <SettingsSection
         icon={Fingerprint}
-        title="Account & sign-in"
+        title="Account & Sign-In"
         description="Your authenticated FraudShield account and sign-in details."
       >
         <div className="settings-account-card">
           <div className="settings-account-identity">
             <div className="settings-avatar-control">
-              {currentUser?.profile_picture ? (
+              {currentUser?.profile_picture && !profilePictureFailed ? (
                 <img
                   className="settings-account-avatar"
                   src={currentUser.profile_picture}
                   alt={`${accountName} profile`}
                   referrerPolicy="no-referrer"
+                  onError={() => setProfilePictureFailed(true)}
                 />
               ) : (
-                <span className="settings-account-avatar settings-account-initials" aria-hidden="true">
+                <span
+                  className="settings-account-avatar settings-account-initials"
+                  aria-label={`${accountName} profile initials`}
+                >
                   {accountInitials}
                 </span>
               )}
@@ -245,7 +285,11 @@ export default function SettingsPanel({
               <span>{accountEmail}</span>
 
               <div className="settings-account-badges">
-                <span className={`settings-provider-badge ${isGoogleAccount ? 'is-google' : ''}`}>
+                <span
+                  className={`settings-provider-badge ${
+                    isGoogleAccount ? 'is-google' : ''
+                  }`}
+                >
                   {isGoogleAccount && <b aria-hidden="true">G</b>}
                   {isGoogleAccount && hasPasswordSignIn
                     ? 'Google + email sign-in'
@@ -254,9 +298,15 @@ export default function SettingsPanel({
                       : 'Email & password'}
                 </span>
 
-                <span className={`settings-verification-badge ${currentUser?.is_email_verified ? 'is-verified' : ''}`}>
+                <span
+                  className={`settings-verification-badge ${
+                    currentUser?.is_email_verified ? 'is-verified' : ''
+                  }`}
+                >
                   <CheckCircle size={13} aria-hidden="true" />
-                  {currentUser?.is_email_verified ? 'Email verified' : 'Verification pending'}
+                  {currentUser?.is_email_verified
+                    ? 'Email verified'
+                    : 'Verification pending'}
                 </span>
               </div>
             </div>
@@ -292,10 +342,14 @@ export default function SettingsPanel({
 
           {!isGoogleAccount && (
             <div className="settings-google-link">
-              <span><Link2 size={15} /> Connect the matching Google account</span>
+              <span>
+                <Link2 size={15} /> Connect the matching Google account
+              </span>
               <GoogleLogin
                 onSuccess={handleGoogleLink}
-                onError={() => setAccountError('Google connection was cancelled or failed.')}
+                onError={() =>
+                  onToast('Google connection was cancelled or failed.', 'error')
+                }
                 text="continue_with"
                 shape="pill"
                 size="medium"
@@ -303,55 +357,53 @@ export default function SettingsPanel({
             </div>
           )}
         </div>
-
-        {accountMessage && <p className="settings-account-message is-success">{accountMessage}</p>}
-        {accountError && <p className="settings-account-message is-error">{accountError}</p>}
       </SettingsSection>
 
       <SettingsSection
         icon={UserRound}
-        title="General preferences"
+        title="General Preferences"
         description="Your FraudShield demo workspace information."
       >
         <div className="settings-fields-grid">
           <SettingsField
             label="Display name"
-            value={settings.profileName}
-            onChange={(value) => update('profileName', value)}
+            value={accountName}
+            readOnly
           />
 
           <SettingsField
             label="Email address"
             type="email"
-            value={settings.email}
+            value={accountEmail}
             readOnly
           />
         </div>
 
         <p className="settings-helper">
-          Demo profile only. These details do not change login credentials.
+          Account identity details are managed through your sign-in provider and
+          cannot be edited here.
         </p>
       </SettingsSection>
 
       <SettingsSection
         icon={ShieldCheck}
-        title="Risk & alerts"
+        title="Risk & Alerts"
         description="Review model risk bands and choose your alerts."
       >
-       <p className="settings-helper">
-  The API assigns Low below 30%, Medium from 30% to below 70%,
-  and High at 70% or above.
-</p>
+        <p className="settings-helper">
+          The API assigns Low below 30%, Medium from 30% to below 70%, and High
+          at 70% or above.
+        </p>
         <div className="settings-toggle-list">
           <SettingsToggle
-            label="High-risk alerts"
+            label="High-Risk Alerts"
             description="Show an alert when a transaction is classified as high risk."
             checked={settings.notifyHighRisk}
             onChange={(value) => update('notifyHighRisk', value)}
           />
 
           <SettingsToggle
-            label="Suspected-fraud alerts"
+            label="Suspected-Fraud Alerts"
             description="Show an alert when the model predicts a fraudulent transaction."
             checked={settings.notifyFraud}
             onChange={(value) => update('notifyFraud', value)}
@@ -359,14 +411,14 @@ export default function SettingsPanel({
         </div>
 
         <p className="settings-helper">
-  Alert preferences control in-workspace notifications after predictions.
-  They do not send emails or push notifications.
-</p>
+          Alert preferences control in-workspace notifications after
+          predictions. They do not send emails or push notifications.
+        </p>
       </SettingsSection>
 
       <SettingsSection
         icon={BrainCircuit}
-        title="System & model"
+        title="System & Model"
         description="Monitor backend connectivity and review the configured model."
       >
         <div className="settings-model-status">
@@ -378,7 +430,7 @@ export default function SettingsPanel({
             )}
 
             <div>
-              <span className="settings-model-label">Model status</span>
+              <span className="settings-model-label">Model Status</span>
               <strong>{statusText}</strong>
               <small>Health check endpoint: /health</small>
             </div>
@@ -400,7 +452,7 @@ export default function SettingsPanel({
 
         <div className="settings-system-grid">
           <div>
-            <span>Model type</span>
+            <span>Model Type</span>
             <strong>Random Forest</strong>
           </div>
 
@@ -410,7 +462,7 @@ export default function SettingsPanel({
           </div>
 
           <div>
-            <span>Input features</span>
+            <span>Input Features</span>
             <strong>431 transaction fields or 10 credit fields</strong>
           </div>
 
@@ -419,14 +471,12 @@ export default function SettingsPanel({
             <strong>Separate labelled evaluation datasets</strong>
           </div>
         </div>
-
-
       </SettingsSection>
 
       <SettingsSection
         icon={Info}
-        title="About FraudShield"
-        description="Machine Learning-Based Financial Risk Assessment and Fraud Detection Framework."
+        title="Platform Information"
+        description="Technical stack and project information."
       >
         <div className="settings-about-list">
           <div>
@@ -438,25 +488,27 @@ export default function SettingsPanel({
             <strong>Python, FastAPI</strong>
           </div>
           <div>
-            <span>Machine learning</span>
+            <span>Machine Learning</span>
             <strong>scikit-learn</strong>
           </div>
           <div>
-            <span>Project version</span>
+            <span>Project Version</span>
             <strong>1.0.0</strong>
           </div>
         </div>
 
         <div className="settings-disclaimer">
-  FraudShield is an educational prototype. The fraud score estimates
-  transaction risk, while the credit score estimates serious delinquency
-  within two years. Predictions are experimental and must not be treated
-  as proof of fraud or used as the sole basis for financial decisions.
-</div>
+          FraudShield is an educational prototype. The fraud score estimates
+          transaction risk, while the credit score estimates serious delinquency
+          within two years. Predictions are experimental and must not be treated
+          as proof of fraud or used as the sole basis for financial decisions.
+        </div>
       </SettingsSection>
 
-      <p className="settings-autosave-note">
-        Your valid preference changes are saved automatically.
+      <p className="settings-autosave-note" role="status">
+        {hasPreferenceChanges
+          ? 'Your preference changes are saved automatically.'
+          : 'Your preference changes will be saved automatically.'}
       </p>
     </div>
   )

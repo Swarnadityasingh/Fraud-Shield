@@ -5,12 +5,14 @@ import json
 from pathlib import Path
 
 import joblib
+import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 import pyarrow.parquet as pq
 from sklearn.metrics import (
-    accuracy_score, auc, average_precision_score, confusion_matrix, f1_score,
-    precision_recall_curve, precision_score, recall_score, roc_auc_score,
+    accuracy_score, auc, average_precision_score, confusion_matrix,
+    f1_score, precision_recall_curve, precision_score, recall_score,
+    roc_auc_score, roc_curve,
 )
 from sklearn.model_selection import train_test_split
 
@@ -42,6 +44,37 @@ def verify(model_path, batches, target, metrics_path):
     expected = pd.read_csv(metrics_path).query("selected").squeeze()
     tn, fp, fn, tp = confusion_matrix(labels, pred, labels=[0, 1]).ravel().tolist()
     precision, recall, _ = precision_recall_curve(labels, scores)
+
+    # ROC Curve
+    fpr, tpr, _ = roc_curve(labels, scores)
+    roc_value = auc(fpr, tpr)
+    plot_dir = metrics_path.parent
+    plot_dir.mkdir(parents=True, exist_ok=True)
+    plt.figure(figsize=(8, 6))
+    plt.plot(fpr, tpr, label=f"ROC-AUC = {roc_value:.4f}")
+    plt.plot([0, 1], [0, 1], linestyle="--")
+    plt.xlabel("False Positive Rate")
+    plt.ylabel("True Positive Rate")
+    plt.title(f"{target} - ROC Curve")
+    plt.legend()
+    plt.grid(alpha=0.3)
+    plt.tight_layout()
+    plt.savefig(plot_dir / "roc_curve.png", dpi=300)
+    plt.close()
+
+    # Precision-Recall Curve
+    ap = average_precision_score(labels, scores)
+    plt.figure(figsize=(8, 6))
+    plt.plot(recall, precision, label=f"Average Precision = {ap:.4f}")
+    plt.xlabel("Recall")
+    plt.ylabel("Precision")
+    plt.title(f"{target} - Precision-Recall Curve")
+    plt.legend()
+    plt.grid(alpha=0.3)
+    plt.tight_layout()
+    plt.savefig(plot_dir / "precision_recall_curve.png", dpi=300)
+    plt.close()
+
     measured = dict(threshold=pipeline.decision_threshold_, accuracy=accuracy_score(labels, pred),
                     precision=precision_score(labels, pred), recall=recall_score(labels, pred),
                     f1=f1_score(labels, pred), roc_auc=roc_auc_score(labels, scores),

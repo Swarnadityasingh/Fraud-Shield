@@ -30,8 +30,8 @@
 .settings-helper,
 .settings-autosave-note {
   color: var(--dashboard-muted);
-  font-size: 12px;
-  line-height: 1.6;
+  font-size: 13px;
+  line-height: 1.7;
 }
 
 .settings-section {
@@ -61,7 +61,7 @@
 
 .settings-section-heading h2 {
   margin: 0;
-  font-size: 15px;
+  font-size: 17px;
   font-weight: 750;
 }
 
@@ -147,7 +147,7 @@
 .settings-account-copy > span {
   overflow: hidden;
   color: var(--dashboard-muted);
-  font-size: 11px;
+  font-size: 12px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -170,7 +170,7 @@
   background: var(--dashboard-surface);
   border: 1px solid var(--dashboard-border);
   border-radius: 999px;
-  font-size: 9px;
+  font-size: 10px;
   font-weight: 650;
 }
 
@@ -194,7 +194,7 @@
 
 .settings-account-summary span {
   color: var(--dashboard-muted);
-  font-size: 9px;
+  font-size: 11px;
   letter-spacing: .08em;
   text-transform: uppercase;
 }
@@ -205,7 +205,7 @@
 
 .settings-account-summary small {
   color: var(--dashboard-muted);
-  font-size: 9px;
+  font-size: 11px;
   line-height: 1.45;
 }
 
@@ -525,11 +525,11 @@
 .settings-system-grid span,
 .settings-about-list span {
   color: var(--dashboard-muted);
-  font-size: 10px;
+  font-size: 12px;
 }
 
 .settings-system-grid strong {
-  font-size: 12px;
+  font-size: 13px;
   overflow-wrap: anywhere;
 }
 
@@ -547,7 +547,7 @@
 
 .settings-about-list strong {
   color: var(--dashboard-text);
-  font-size: 11px;
+  font-size: 13px;
   text-align: right;
 }
 
@@ -558,12 +558,13 @@
   background: color-mix(in srgb, var(--dashboard-warning) 9%, transparent);
   border: 1px solid color-mix(in srgb, var(--dashboard-warning) 23%, transparent);
   border-radius: 10px;
-  font-size: 11px;
-  line-height: 1.6;
+  font-size: 13px;
+  line-height: 1.7;
 }
 
 .settings-autosave-note {
   margin: 0;
+  font-size: 14px;
   text-align: right;
 }
 
@@ -611,4 +612,10 @@
   .settings-about-list strong {
     text-align: left;
   }
+}
+
+.settings-autosave-note {
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.6;
 }

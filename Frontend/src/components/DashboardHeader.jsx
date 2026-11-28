@@ -19,7 +19,7 @@ export default function DashboardHeader({
   themeToast,
   themeToastPhase,
 }) {
-  const pageTitle = activePage === 'Dashboard' ? 'Executive overview' : activePage
+  const pageTitle = activePage
 
   const pageDescription =
     activePage === 'Settings'

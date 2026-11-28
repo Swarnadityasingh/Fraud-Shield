@@ -123,6 +123,7 @@ export default function App() {
   const [accessToken, setAccessToken] = useState(null)
   const [currentUser, setCurrentUser] = useState(null)
   const [authLoading, setAuthLoading] = useState(true)
+  const [loggedOut, setLoggedOut] = useState(false)
 
   const sessionRestoreStarted = useRef(false)
 
@@ -174,6 +175,7 @@ export default function App() {
     }
 
     markTabAuthenticated()
+    setLoggedOut(false)
     setAccessToken(authData.access_token)
     setCurrentUser(authData.user)
     setIsAuthenticated(true)
@@ -188,7 +190,7 @@ export default function App() {
     navigate('/dashboard', true)
   }
 
-  const clearAuthenticatedState = useCallback(() => {
+  const clearAuthenticatedState = useCallback((fromLogout = false) => {
     clearTabAuthentication()
     setIsAuthenticated(false)
     setAccessToken(null)
@@ -196,6 +198,7 @@ export default function App() {
     setWelcomeVisible(false)
     setNotifications([])
     setActivePage('Dashboard')
+    setLoggedOut(fromLogout)
 
     if (PROTECTED_PATHS.has(window.location.pathname)) {
       window.history.replaceState({}, '', '/login')
@@ -204,8 +207,11 @@ export default function App() {
   }, [])
 
   useEffect(() => {
-    function handleSessionInvalid() {
-      clearAuthenticatedState()
+    function handleSessionInvalid(event) {
+      const reason = event?.detail?.reason
+      clearAuthenticatedState(
+        reason === 'logout' || reason === 'logout-from-another-tab'
+      )
     }
 
     function handleStorage(event) {
@@ -525,6 +531,7 @@ export default function App() {
     return (
       <Login
         theme={settings.theme}
+        loggedOut={loggedOut}
         onThemeChange={(theme) =>
           setSettings((previous) => ({
             ...previous,

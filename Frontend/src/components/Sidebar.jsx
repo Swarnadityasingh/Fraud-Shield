@@ -6,6 +6,7 @@ import {
   Settings as SettingsIcon,
   LogOut,
   Crown,
+  ShieldCheck,
   ShieldAlert,
   CreditCard,
   Layers,
@@ -81,11 +82,10 @@ export default function Sidebar({
       style={{ '--dashboard-sidebar-width': `${sidebarWidth}px` }}
       onDoubleClick={onDoubleClick}
     >
-
       <div className="dashboard-brand-header">
         <div className="dashboard-brand">
           <div className="dashboard-brand-icon-wrapper">
-            <ShieldAlert size={20} />
+            <ShieldCheck size={20} />
           </div>
           <div className="dashboard-brand-copy">
             <h2>FraudShield</h2>
@@ -167,11 +167,11 @@ export default function Sidebar({
           type="button"
           className="dashboard-nav-item sidebar-nav-logout"
           onClick={onLogoutRequest}
-          title="Logout"
-          aria-label="Logout from FraudShield"
+          title="Log out"
+          aria-label="Log out from FraudShield"
         >
           <LogOut size={18} aria-hidden="true" />
-          <span className="nav-text">Logout</span>
+          <span className="nav-text">Log out</span>
         </button>
       </div>
     </aside>

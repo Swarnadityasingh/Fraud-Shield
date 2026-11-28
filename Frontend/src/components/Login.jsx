@@ -49,7 +49,8 @@ export default function Login({
   onLogin,
   theme,
   onThemeChange,
-  onNavigateForgot
+  onNavigateForgot,
+  loggedOut = false,
 }) {
   const reduceMotion = false
 
@@ -362,7 +363,7 @@ export default function Login({
         }}
       >
         <ArrowLeft size={18} />
-        <span>Continue Exploring</span>
+        <span>{loggedOut ? 'Return to Home' : 'Continue Exploring'}</span>
       </button>
 
       <section className="login-visual">

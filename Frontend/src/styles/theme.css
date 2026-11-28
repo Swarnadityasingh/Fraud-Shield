@@ -1,4 +1,3 @@
-/* Dashboard-scoped tokens keep public/auth screens independent. */
 .dashboard-layout {
   --dashboard-bg: #f2f0ec;
   --dashboard-surface: #fff;
